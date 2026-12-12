@@ -22,6 +22,9 @@ namespace Soenneker.Extensions.HttpContent;
 /// </summary>
 public static class HttpContentExtension
 {
+    private static readonly Action<ILogger, string, Exception?> _logContent =
+        LoggerMessage.Define<string>(LogLevel.Debug, default, "{log}", new LogDefineOptions { SkipEnabledCheck = true });
+
     private const int _streamThresholdBytes = 64 * 1024; // switch to stream for big/unknown bodies
     private const int _pooledCloneMaxBytes = 256 * 1024; // avoid huge ArrayPool rents
 
@@ -251,7 +254,7 @@ public static class HttpContentExtension
         string log = await content.ReadAsStringAsync(cancellationToken)
                                   .NoSync();
 
-        logger.LogDebug("{log}", log);
+        _logContent(logger, log, null);
     }
 
     /// <summary>
