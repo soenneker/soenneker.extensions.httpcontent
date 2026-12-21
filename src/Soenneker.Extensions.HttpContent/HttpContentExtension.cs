@@ -3,14 +3,13 @@ using Soenneker.Extensions.Stream;
 using Soenneker.Extensions.Task;
 using System;
 using System.Buffers;
-using System.Collections.Generic;
 using System.Diagnostics.Contracts;
 using System.IO;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using Soenneker.Utils.PooledStringBuilders;
 using Soenneker.Utils.MemoryStream.Abstract;
 using Soenneker.Extensions.ValueTask;
 using Soenneker.HttpContents.PooledByteArrays;
@@ -99,8 +98,7 @@ public static class HttpContentExtension
 
                     try
                     {
-                        foreach (KeyValuePair<string, IEnumerable<string>> header in content.Headers)
-                            result.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                        CopyHeaders(content.Headers, result.Headers);
 
                         return result;
                     }
@@ -125,8 +123,7 @@ public static class HttpContentExtension
 
             try
             {
-                foreach (KeyValuePair<string, IEnumerable<string>> header in content.Headers)
-                    byteArrayContent.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                CopyHeaders(content.Headers, byteArrayContent.Headers);
 
                 return byteArrayContent;
             }
@@ -161,8 +158,7 @@ public static class HttpContentExtension
 
             try
             {
-                foreach (KeyValuePair<string, IEnumerable<string>> header in content.Headers)
-                    result.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                CopyHeaders(content.Headers, result.Headers);
 
                 return result;
             }
@@ -177,6 +173,19 @@ public static class HttpContentExtension
         {
             if (ms != null)
                 await ms.DisposeAsync();
+        }
+    }
+
+    private static void CopyHeaders(HttpContentHeaders source, HttpContentHeaders destination)
+    {
+        foreach (var header in source.NonValidated)
+        {
+            foreach (string value in header.Value)
+            {
+                // Raw header enumeration can include invalid values skipped by the parsed view.
+                if (!value.AsSpan().ContainsAny('\r', '\n', '\0'))
+                    destination.TryAddWithoutValidation(header.Key, value);
+            }
         }
     }
 
@@ -203,7 +212,8 @@ public static class HttpContentExtension
     {
         string domain;
 
-        if (path is null && Uri.TryCreate(domainOrUri, UriKind.Absolute, out Uri? uri))
+        if (path is null && domainOrUri.AsSpan().ContainsAny(':', '/', '\\') &&
+            Uri.TryCreate(domainOrUri, UriKind.Absolute, out Uri? uri))
         {
             domain = uri.Host;
             path = uri.AbsolutePath;
@@ -214,17 +224,16 @@ public static class HttpContentExtension
             path ??= "/";
         }
 
-        using var psb = new PooledStringBuilder(cookieName.Length + cookieValue.Length + domain.Length + path!.Length + 20);
+        const string domainPrefix = "; Domain=";
+        const string pathPrefix = "; Path=";
+        int length = cookieName.Length + 1 + cookieValue.Length + domainPrefix.Length + domain.Length + pathPrefix.Length + path.Length;
+        string cookie = string.Create(length, (cookieName, cookieValue, domain, path), static (destination, state) =>
+        {
+            if (!destination.TryWrite($"{state.cookieName}={state.cookieValue}{domainPrefix}{state.domain}{pathPrefix}{state.path}", out _))
+                throw new InvalidOperationException("Cookie length mismatch.");
+        });
 
-        psb.Append(cookieName);
-        psb.Append('=');
-        psb.Append(cookieValue);
-        psb.Append("; Domain=");
-        psb.Append(domain);
-        psb.Append("; Path=");
-        psb.Append(path);
-
-        content.Headers.Add("Cookie", psb.ToStringAndDispose());
+        content.Headers.Add("Cookie", cookie);
     }
 
     /// <summary>
