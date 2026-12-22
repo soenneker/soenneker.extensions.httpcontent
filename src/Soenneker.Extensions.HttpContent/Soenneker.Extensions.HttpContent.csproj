@@ -48,6 +48,6 @@
     <ItemGroup>
         <PackageReference Include="Soenneker.Extensions.Stream" Version="11.0.207" />
         <PackageReference Include="Soenneker.HttpContents.PooledByteArrays" Version="11.0.37" />
-        <PackageReference Include="Soenneker.Utils.MemoryStream" Version="11.0.1683" />
+        <PackageReference Include="Soenneker.Utils.MemoryStream" Version="11.0.1686" />
     </ItemGroup>
 </Project>
